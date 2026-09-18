@@ -408,7 +408,7 @@ internal class QuotationPdfDocument : IDocument
                         .Bold().FontColor(ColorRed);
                     break;
 
-                case 1: // 稅內含：（小計 → 折扣 →）合計（含稅）→ 內含營業稅（僅標示，不加總）
+                case 1: // 稅內含：（小計 → 折扣 →）合計（含稅）
                     if (discount > 0)
                     {
                         table.Cell().ColumnSpan(3).Element(SumCell).AlignRight().Text("小計");
@@ -423,9 +423,6 @@ internal class QuotationPdfDocument : IDocument
                     table.Cell().Element(SumCell).AlignRight()
                         .Text($"NT{Fmt(grandTotal)}")
                         .Bold().FontColor(ColorRed);
-
-                    table.Cell().ColumnSpan(3).Element(SumCell).AlignRight().Text("內含營業稅");
-                    table.Cell().Element(SumCell).AlignRight().Text(Fmt(taxTotal));
                     break;
 
                 default: // 免稅：（小計 → 折扣 →）合計
