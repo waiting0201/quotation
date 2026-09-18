@@ -147,6 +147,10 @@ public class InvoiceService
     /// 取得指定客戶的報價單列表，供建立發票明細時選擇。
     /// 回傳所有狀態的報價單（已報價/已簽約/已結案），讓使用者自行判斷選擇。
     /// 依 createdate DESC 排序。
+    ///
+    /// PretaxTotal（= total - tax）由 SQL 直接算出，供前端顯示與自動帶入請款金額。
+    /// 不讓前端自行相減，是因為這條公式已在 QuotationPdfService 與報價單詳情頁各有一份，
+    /// 集中在此可避免再複製第三份，也避開 total/tax 在 DB 為 nullable 的處理。
     /// </summary>
     public async Task<List<QuotationLookupDto>> GetCustomerQuotationsAsync(int customerId)
     {
@@ -156,7 +160,9 @@ public class InvoiceService
                 itemcode    AS ItemCode,
                 name        AS Name,
                 taxtype     AS TaxType,
-                total       AS Total
+                total       AS Total,
+                tax         AS Tax,
+                ISNULL(total, 0) - ISNULL(tax, 0) AS PretaxTotal
             FROM items
             WHERE customerid = @CustomerId
               AND status <> 3

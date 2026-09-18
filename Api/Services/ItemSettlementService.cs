@@ -50,6 +50,12 @@ public class ItemSettlementService
     /// 判斷「已收訖」時允許的金額容差（新台幣元）。
     /// 逐筆明細四捨五入的稅額加總，與報價單整張四捨五入的 total 相比，
     /// 可能產生幾元的捨入誤差，故用小額容差避免因此無法自動結案。
+    ///
+    /// 稅內含特別容易踩到：未稅 = round(total / 1.05) 再乘 5% 不一定湊回 total，
+    /// 1 萬~100 萬區間約 4.76% 的金額會差 ±1 元。
+    ///
+    /// **前端有一份必須一致的複本**：Admin/src/app/core/models/enums.ts 的
+    /// SETTLEMENT_TOLERANCE，用於未收餘額與「已收訖」顯示。改動此值請同步更新。
     /// </summary>
     private const int SettlementTolerance = 5;
 

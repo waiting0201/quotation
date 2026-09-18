@@ -226,10 +226,15 @@
           <span class="summary-label-grand">含稅總額</span>
           <span class="summary-grand">{{ formatAmount(q.total) }}</span>
         </div>
+        @if (q.tax > 0) {
+          <div class="summary-caption">
+            開立三聯式發票時，銷售額填「未稅合計」；營業稅以請款單實算的稅額為準（可能與上方相差 1 元）。
+          </div>
+        }
         <div class="summary-divider"></div>
         <div class="summary-row">
           <span class="summary-label">已收款</span>
-          <span class="summary-value" [class.is-settled]="outstanding() === 0 && income() > 0">
+          <span class="summary-value" [class.is-settled]="settled()">
             {{ formatAmount(income()) }}
           </span>
         </div>

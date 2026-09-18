@@ -60,8 +60,18 @@ export interface QuotationLookup {
   itemId: string;
   itemCode: string;
   name: string;
-  taxType: number;
-  total: number;
+  /** 稅別：0=稅外加 1=稅內含 2=免稅 */
+  taxType: number | null;
+  /** 含稅總額（items.total） */
+  total: number | null;
+  /**
+   * 報價單稅額（items.tax）。
+   * 注意：**不等於**開立發票時的稅額 —— 發票稅額一律是 round(未稅 × 5%)，
+   * 稅內含因二次捨入可能相差 1 元，三聯式發票應以請款單顯示的稅額為準。
+   */
+  tax: number | null;
+  /** 未稅金額 = total - tax，開立發票的銷售額基準，也是請款金額欄的自動帶入值 */
+  pretaxTotal: number | null;
 }
 
 export interface CustomerLookup {

@@ -14,13 +14,7 @@ import { Subject, debounceTime, distinctUntilChanged } from 'rxjs';
 import { QuotationFacade } from '../../facades/quotation.facade';
 import { QuotationApiService } from '../../services/quotation-api.service';
 import { QuotationListItem } from '../../models/quotation.model';
-
-/** 稅別顯示名稱 */
-const TAX_LABELS: Record<number, string> = {
-  0: '稅外加',
-  1: '稅內含',
-  2: '免稅',
-};
+import { taxTypeLabel, isSettled } from '../../../../core/models/enums';
 
 /** 狀態顯示設定 */
 const STATUS_CONFIG: Record<number, { label: string; cssClass: string }> = {
@@ -195,18 +189,21 @@ export class QuotationListComponent implements OnInit {
   }
 
   getTaxLabel(taxType: number): string {
-    return TAX_LABELS[taxType] ?? '—';
+    return taxTypeLabel(taxType);
   }
 
   /**
    * 含稅總額下方的已收款標示。
    * 全額收訖時只寫「已收訖」（金額與上方總額相同，不重複顯示）；
    * 部分收款顯示已收金額；完全未收款則不顯示，讓列表保持安靜。
+   *
+   * 收訖判斷套用結清容差，與後端自動結案一致 —— 稅內含的捨入殘差會讓
+   * income 比 total 少 1 元，嚴格比較會讓已結案的單顯示成「已收 xxx」。
    */
   getIncomeNote(quotation: QuotationListItem): { text: string; settled: boolean } | null {
     const income = quotation.income ?? 0;
     if (income <= 0) return null;
-    if (income >= quotation.total) return { text: '已收訖', settled: true };
+    if (isSettled(quotation.total, income)) return { text: '已收訖', settled: true };
     return { text: `已收 ${income.toLocaleString()}`, settled: false };
   }
 

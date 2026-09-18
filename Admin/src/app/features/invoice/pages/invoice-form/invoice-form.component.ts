@@ -21,6 +21,11 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { InvoiceApiService } from '../../services/invoice-api.service';
 import { NotificationService } from '../../../../core/services/notification.service';
 import { QuotationLookup, CustomerLookup } from '../../models/invoice.model';
+import {
+  taxTypeLabel,
+  taxTypeKey,
+  SETTLEMENT_TOLERANCE,
+} from '../../../../core/models/enums';
 
 // 取得今天的 YYYY-MM-DD（Asia/Taipei）
 function getTodayString(): string {
@@ -54,6 +59,11 @@ export class InvoiceFormComponent implements OnInit {
   readonly invoiceId = signal<string | null>(null);
   readonly customers = signal<CustomerLookup[]>([]);
   readonly quotations = signal<QuotationLookup[]>([]);
+
+  /** itemId → 報價單，避免每次變更偵測都對 quotations() 做 O(n) find */
+  readonly quotationMap = computed(
+    () => new Map(this.quotations().map((q) => [q.itemId, q]))
+  );
   readonly quotationsLoading = signal(false);
 
   readonly isEditMode = computed(() => this.invoiceId() !== null);
@@ -146,6 +156,9 @@ export class InvoiceFormComponent implements OnInit {
       itemId: [data.itemId],
       // 隱藏欄位：僅供前端即時算稅，不送後端（後端依關聯報價單重算）
       itemTaxType: [data.itemTaxType],
+      // 隱藏欄位：記錄最近一次「自動帶入」的金額，用來判斷使用者是否已手動改過。
+      // 同樣不送後端 —— onSave() 是逐欄位 map，不要改成展開整個 group。
+      autoFilledPrice: [null as number | null],
       invoiceType: [data.invoiceType ?? 0],
       invoiceDate: [data.invoiceDate ?? getTodayString()],
       invoiceNumber: [data.invoiceNumber ?? ''],
@@ -153,17 +166,79 @@ export class InvoiceFormComponent implements OnInit {
       remark: [data.remark ?? ''],
     });
 
+    // 注意：訂閱刻意註冊在 group 建立「之後」，所以初始值不會觸發 valueChanges。
+    // 編輯模式的 _populateDetails() 因此不會誤觸發自動帶入、覆蓋掉已存檔的金額。
+    // 若日後要把訂閱搬到前面，必須另外處理這個情境。
     group
       .get('itemId')!
       .valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((itemId) => {
-        const quot = this.quotations().find((q) => q.itemId === itemId);
+        const quot = this.quotationMap().get(itemId as string) ?? null;
         group
           .get('itemTaxType')!
           .setValue(quot?.taxType ?? null, { emitEvent: false });
+        this._autoFillPrice(group, quot);
       });
 
     return group;
+  }
+
+  /**
+   * 選到報價單時自動把「未稅金額」帶進金額欄。
+   *
+   * 報價單的品項金額在稅內含時是含稅的，而請款明細的 price 一律是未稅，
+   * 直接照抄報價單金額會多請 5%。這裡先把正確的未稅值填好，使用者要分期再自行改。
+   *
+   * 不覆蓋使用者手動輸入的值：以 autoFilledPrice 記住上次自動帶入的數字，
+   * 只有「金額為空」或「金額仍等於上次自動帶入值」才會動它。
+   */
+  private _autoFillPrice(group: FormGroup, quot: QuotationLookup | null): void {
+    const priceCtrl = group.get('price')!;
+    const autoCtrl = group.get('autoFilledPrice')!;
+    const current = priceCtrl.value;
+
+    const isEmpty = current === null || current === '' || Number(current) === 0;
+    const stillAuto =
+      autoCtrl.value !== null && Number(current) === Number(autoCtrl.value);
+
+    // 使用者自己打過金額（分期請款等）→ 不覆蓋，改由資訊列的「帶入未稅價」按鈕手動觸發
+    if (!isEmpty && !stillAuto) return;
+
+    const pretax = quot?.pretaxTotal ?? null;
+
+    // 取消選取報價單（含換客戶時 patch itemId: null）：只清掉先前自動帶入的殘值
+    if (pretax === null) {
+      if (stillAuto) priceCtrl.setValue(null);
+      autoCtrl.setValue(null, { emitEvent: false });
+      return;
+    }
+
+    priceCtrl.setValue(pretax);
+    autoCtrl.setValue(pretax, { emitEvent: false });
+  }
+
+  /** 資訊列的「帶入未稅價」按鈕：使用者明確要求，無條件覆蓋 */
+  fillPretax(index: number): void {
+    const group = this.details.at(index) as FormGroup;
+    const quot = this.selectedQuotation(group);
+    if (!quot || quot.pretaxTotal === null) return;
+
+    group.get('price')!.setValue(quot.pretaxTotal);
+    group.get('autoFilledPrice')!.setValue(quot.pretaxTotal, { emitEvent: false });
+  }
+
+  /** 該明細目前選到的報價單 */
+  selectedQuotation(ctrl: AbstractControl): QuotationLookup | null {
+    const id = ctrl.get('itemId')?.value;
+    return id ? this.quotationMap().get(id) ?? null : null;
+  }
+
+  taxLabel(taxType: number | null): string {
+    return taxTypeLabel(taxType);
+  }
+
+  taxKey(taxType: number | null): string {
+    return taxTypeKey(taxType);
   }
 
   removeDetail(index: number): void {
@@ -340,6 +415,38 @@ export class InvoiceFormComponent implements OnInit {
       default:
         return 0;
     }
+  }
+
+  /** 本列含稅小計 = 未稅金額 + 稅額。開三聯式發票的「總計」欄。 */
+  rowGrandTotal(ctrl: AbstractControl): number {
+    return (Number(ctrl.get('price')?.value) || 0) + this.rowTax(ctrl);
+  }
+
+  /**
+   * 本列含稅小計與報價單含稅總額的捨入殘差；沒有殘差或差距過大時回 null。
+   *
+   * 稅內含的未稅 = round(total / 1.05)，再乘 5% 是二次捨入，不一定湊回 total，
+   * 1 萬~100 萬區間約 4.76% 的金額會差 ±1 元。後端 SettlementTolerance 會吸收，
+   * 這裡只是告訴使用者這 1 元是正常的、不用回頭改報價單。
+   * 差距超過容差通常代表是分期請款，就不是捨入問題，不顯示。
+   */
+  rowRoundingDiff(ctrl: AbstractControl, quot: QuotationLookup): number | null {
+    if (quot.total === null) return null;
+    const diff = this.rowGrandTotal(ctrl) - quot.total;
+    return diff !== 0 && Math.abs(diff) <= SETTLEMENT_TOLERANCE ? diff : null;
+  }
+
+  /**
+   * 防呆：輸入的金額疑似填成「含稅總額」。
+   *
+   * 這是稅內含最容易踩的坑 —— 報價單上看到的品項金額就是含稅金額，
+   * 直接照抄到請款單會被再加一次 5%，等於多請了一次稅。
+   * 只是提示，不是 validator，不阻擋存檔（金額真的等於含稅值也可能是合理的）。
+   */
+  looksLikeTaxIncluded(ctrl: AbstractControl, quot: QuotationLookup): boolean {
+    const price = Number(ctrl.get('price')?.value) || 0;
+    if (!quot.total || !quot.tax || quot.tax <= 0) return false;
+    return Math.abs(price - quot.total) <= 2 && price !== quot.pretaxTotal;
   }
 
   // ─── Computed totals ──────────────────────────────────────────────────────

@@ -11,18 +11,18 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { QuotationApiService } from '../../services/quotation-api.service';
 import { NotificationService } from '../../../../core/services/notification.service';
 import { QuotationDetailResponse } from '../../models/quotation.model';
+import {
+  taxTypeLabel,
+  taxTypeKey,
+  isSettled,
+  outstandingAmount,
+} from '../../../../core/models/enums';
 
 const STATUS_CONFIG: Record<number, { label: string; cssClass: string }> = {
   0: { label: '已報價', cssClass: 'quoted' },
   1: { label: '已簽約', cssClass: 'signed' },
   2: { label: '已結案', cssClass: 'closed' },
   3: { label: '已取消', cssClass: 'cancelled' },
-};
-
-const TAX_CONFIG: Record<number, { label: string; cssClass: string }> = {
-  0: { label: '稅外加', cssClass: 'extra' },
-  1: { label: '稅內含', cssClass: 'included' },
-  2: { label: '免稅', cssClass: 'exempt' },
 };
 
 @Component({
@@ -62,9 +62,18 @@ export class QuotationDetailComponent implements OnInit {
   /** 已收款金額（含稅）：由已核銷的請款明細加總，後端 ItemSettlementService 維護 */
   readonly income = computed(() => this.quotation()?.income ?? 0);
 
-  /** 未收餘額；收訖或溢收時為 0 */
+  /**
+   * 未收餘額；收訖、溢收、或差額在結清容差內時為 0。
+   * 套容差是為了與後端自動結案的判斷一致 —— 稅內含的捨入殘差會讓
+   * income 比 total 少 1 元，否則會出現「已結案卻顯示未收餘額 NT$1」。
+   */
   readonly outstanding = computed(() =>
-    Math.max((this.quotation()?.total ?? 0) - this.income(), 0)
+    outstandingAmount(this.quotation()?.total, this.income())
+  );
+
+  /** 是否已收訖（含容差），與後端 ItemSettlementService 的判斷同步 */
+  readonly settled = computed(() =>
+    isSettled(this.quotation()?.total, this.income())
   );
 
   /** 折後未稅合計（total/tax 已是折後值，反推即為折後未稅） */
@@ -152,10 +161,10 @@ export class QuotationDetailComponent implements OnInit {
   }
 
   getTaxLabel(taxType: number): string {
-    return TAX_CONFIG[taxType]?.label ?? '—';
+    return taxTypeLabel(taxType);
   }
 
   getTaxClass(taxType: number): string {
-    return TAX_CONFIG[taxType]?.cssClass ?? '';
+    return taxTypeKey(taxType);
   }
 }

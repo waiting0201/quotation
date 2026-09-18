@@ -503,16 +503,98 @@
   color: #FF6680;
 }
 
-// 稅額（唯讀，外觀對齊輸入框高度）
+// 稅額（唯讀）：主值 + 含稅小計兩行，整體仍對齊 36px 輸入框高度
+.detail-tax-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 36px;
+}
+
 .detail-tax-value {
   display: flex;
   align-items: center;
-  height: 36px;
+  height: 20px;
   padding: 0 10px;
   font-size: 13px;
   font-weight: 600;
   color: #00D4FF;
   box-sizing: border-box;
+}
+
+.detail-tax-sub {
+  padding: 0 10px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #636363;
+  font-variant-numeric: tabular-nums;
+}
+
+// ─── 選定報價單後的金額對照列 ────────────────────────────────────────────────
+.quot-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: #2B2B2B;
+  border: 1px solid #3C3C3C;
+  border-radius: 5px;
+  font-size: 12px;
+  color: #969696;
+}
+
+.quot-info-num {
+  color: #D4D4D4;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.quot-info-sep {
+  color: #4E4E4E;
+}
+
+// 捨入誤差說明（低調，不是錯誤）
+.quot-info-note {
+  color: #636363;
+}
+
+// 疑似把含稅金額填進未稅欄的提醒
+.quot-info-warn {
+  color: #FFB300;
+}
+
+.btn-fill-pretax {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid #4E4E4E;
+  background: transparent;
+  color: #00D4FF;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 150ms;
+
+  &:hover {
+    border-color: #007FD4;
+    background: rgba(0, 127, 212, 0.12);
+  }
+}
+
+// 稅別 chip（色票對齊 quotation-detail 的 tax-badge）
+.tax-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+
+  &.tax-chip--extra    { color: #FB923C; background: rgba(251, 146, 60, 0.12); }
+  &.tax-chip--included { color: #60A5FA; background: rgba(96, 165, 250, 0.12); }
+  &.tax-chip--exempt   { color: #9CA3AF; background: rgba(156, 163, 175, 0.12); }
 }
 
 // ─── Summary ─────────────────────────────────────────────────────────────────
@@ -714,5 +796,16 @@
 
   .summary-row {
     justify-content: space-between;
+  }
+
+  .quot-info {
+    gap: 4px 8px;
+    font-size: 11px;
+  }
+
+  // 窄螢幕不推到最右，跟著換行佔滿一列
+  .btn-fill-pretax {
+    margin-left: 0;
+    width: 100%;
   }
 }

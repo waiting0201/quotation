@@ -260,10 +260,13 @@
                 }
               </div>
 
-              <!-- 稅額（自動計算） -->
+              <!-- 稅額（自動計算）+ 含稅小計，供對照三聯式發票的三個欄位 -->
               <div class="detail-field">
                 <label class="form-label-sm">稅額</label>
-                <div class="detail-tax-value">NT$ {{ formatCurrency(rowTax(detail)) }}</div>
+                <div class="detail-tax-cell">
+                  <div class="detail-tax-value">NT$ {{ formatCurrency(rowTax(detail)) }}</div>
+                  <div class="detail-tax-sub">含稅 {{ formatCurrency(rowGrandTotal(detail)) }}</div>
+                </div>
               </div>
 
               <!-- 備註 -->
@@ -279,6 +282,36 @@
               </div>
 
             </div>
+
+            <!-- 選定報價單後的金額對照：知道該填多少未稅、以及發票要填的稅額 -->
+            @if (selectedQuotation(detail); as quot) {
+              <div class="quot-info">
+                <span class="tax-chip tax-chip--{{ taxKey(quot.taxType) }}">
+                  {{ taxLabel(quot.taxType) }}
+                </span>
+                <span>報價單未稅 <b class="quot-info-num">{{ formatCurrency(quot.pretaxTotal ?? 0) }}</b></span>
+                <span class="quot-info-sep">·</span>
+                <span>稅額 <b class="quot-info-num">{{ formatCurrency(quot.tax ?? 0) }}</b></span>
+                <span class="quot-info-sep">·</span>
+                <span>含稅 <b class="quot-info-num">{{ formatCurrency(quot.total ?? 0) }}</b></span>
+
+                @if (quot.pretaxTotal !== null) {
+                  <button type="button" class="btn-fill-pretax" (click)="fillPretax(i)">
+                    帶入未稅價
+                  </button>
+                }
+
+                @if (looksLikeTaxIncluded(detail, quot)) {
+                  <span class="quot-info-warn">
+                    輸入金額接近「含稅總額」，請確認是否應填未稅 {{ formatCurrency(quot.pretaxTotal ?? 0) }}
+                  </span>
+                } @else if (rowRoundingDiff(detail, quot); as diff) {
+                  <span class="quot-info-note">
+                    本列含稅小計與報價單差 {{ diff > 0 ? '+' : '' }}{{ diff }} 元（捨入誤差，可忽略）
+                  </span>
+                }
+              </div>
+            }
           </div>
         }
       </div>
