@@ -180,12 +180,18 @@ public class InvoiceService
     public async Task<InvoiceDetailResponseDto> CreateAsync(InvoiceCreateUpdateDto dto, Guid userId)
     {
         // 標頭與明細分兩次 SaveChanges，加上後續的報價單回寫，需視為單一原子操作。
+        // DbContext 啟用了 EnableRetryOnFailure，重試策略不允許使用者自行開啟交易，
+        // 必須把整段交易包進 CreateExecutionStrategy()，讓它能整段重試（同 GroupService/UserService）。
+        Invoice invoice = null!;
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
         await using var transaction = await _db.Database.BeginTransactionAsync();
 
         var invoiceCode = await GenerateCodeAsync();
         var taipeiNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TaipeiTz);
 
-        var invoice = new Invoice
+        invoice = new Invoice
         {
             Invoiceid   = Guid.NewGuid(),
             Invoicecode = invoiceCode,
@@ -219,6 +225,7 @@ public class InvoiceService
         // 而報價單結案是單向的（只 1 → 2，不反向退回），新增一張未核銷發票也不會改變狀態，
         // 所以這裡不需要呼叫 ItemSettlementService 重算。
         await transaction.CommitAsync();
+        });
 
         return (await GetByIdAsync(invoice.Invoiceid))!;
     }
@@ -254,6 +261,10 @@ public class InvoiceService
         // 失敗，會留下「明細已改但金額/報價單未同步」的不一致狀態，因此在最開頭
         // 就開交易，包住後續所有 SaveChangesAsync（同一交易內多次 SaveChanges
         // 會自動併入這個 explicit transaction，直到 Commit 才真正落地）。
+        // 交易需整段包進 execution strategy，理由見 CreateAsync。
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
         await using var transaction = await _db.Database.BeginTransactionAsync();
 
         // 動資料之前先鎖住受影響的報價單（理由見 ItemSettlementService.LockItemsAsync）
@@ -290,6 +301,7 @@ public class InvoiceService
         }
 
         await transaction.CommitAsync();
+        });
 
         return await GetByIdAsync(id);
     }
@@ -327,6 +339,10 @@ public class InvoiceService
         _db.Invoices.Remove(invoice);
 
         // 刪除明細/發票 + 報價單回寫需視為單一原子操作，理由同 UpdateAsync。
+        // 交易需整段包進 execution strategy，理由見 CreateAsync。
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
         await using var transaction = await _db.Database.BeginTransactionAsync();
 
         // 動資料之前先鎖住受影響的報價單（理由見 ItemSettlementService.LockItemsAsync）
@@ -341,6 +357,7 @@ public class InvoiceService
         }
 
         await transaction.CommitAsync();
+        });
 
         return (Found: true, Error: null);
     }

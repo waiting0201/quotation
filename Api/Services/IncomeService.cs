@@ -135,12 +135,18 @@ public class IncomeService
         // 再重算報價單、再寫入一次，最後一起 Commit；任何一步失敗都要整批回滾，
         // 避免出現「發票已核銷但報價單狀態沒同步」的中間態。
         // 交易從方法最開頭就開啟，讓編碼流水號查詢與後續的報價單鎖定都納入同一交易。
+        // DbContext 啟用了 EnableRetryOnFailure，重試策略不允許使用者自行開啟交易，
+        // 必須把整段交易包進 CreateExecutionStrategy()，讓它能整段重試（同 GroupService/UserService）。
+        Income income = null!;
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
         await using var transaction = await _db.Database.BeginTransactionAsync();
 
         var incomeCode  = await GenerateCodeAsync();
         var taipeiNow   = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TaipeiTz);
 
-        var income = new Income
+        income = new Income
         {
             Incomeid   = Guid.NewGuid(),
             Incomecode = incomeCode,
@@ -199,6 +205,7 @@ public class IncomeService
         }
 
         await transaction.CommitAsync();
+        });
 
         // 重新以 Dapper 查詢，確保回傳的 CustomerName 已 JOIN
         return (await GetSingleAsync(income.Incomeid))!;
@@ -220,6 +227,10 @@ public class IncomeService
 
         // 同 CreateAsync：解除核銷（invoices）與報價單 income/status 回寫需在同一交易內，
         // 確保刪除入帳後兩邊資料一致，不會半套。
+        // 交易需整段包進 execution strategy，理由見 CreateAsync。
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
         await using var transaction = await _db.Database.BeginTransactionAsync();
 
         // 解除核銷：關聯發票的 incomeid 設回 NULL，回到可選池
@@ -259,6 +270,7 @@ public class IncomeService
         }
 
         await transaction.CommitAsync();
+        });
 
         return (Found: true, Error: null);
     }
