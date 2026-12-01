@@ -11,7 +11,7 @@ namespace QuotationApi.Services;
 /// 維護清單管理服務
 /// - GetListAsync:  Dapper 查詢，支援按項目名稱關鍵字搜尋
 /// - GetByIdAsync:  EF Core 查詢單筆詳情
-/// - CreateAsync:   EF Core 新增（hostid 為 identity 自動遞增）
+/// - CreateAsync:   EF Core 新增（hostid 非 identity，交易內取 MAX+1）
 /// - UpdateAsync:   EF Core 更新
 /// - DeleteAsync:   EF Core 刪除
 /// </summary>
@@ -85,21 +85,37 @@ public class HostService
 
     /// <summary>
     /// 新增維護項目。
-    /// hostid 為 identity 自動遞增，不需手動指定。
+    /// hosts.hostid 不是 identity（沿用舊系統 schema），必須自行取號：
+    /// 在交易內以 UPDLOCK/HOLDLOCK 取 MAX(hostid)+1，避免併發新增撞號。
     /// </summary>
     public async Task<HostListDto> CreateAsync(HostCreateUpdateDto dto)
     {
-        var host = new Models.Host
-        {
-            // hostid 由資料庫自動產生，不設定
-            Item        = dto.Item.Trim(),
-            Url         = dto.Url?.Trim(),
-            Startdate   = dto.StartDate,
-            Expiredate  = dto.ExpireDate
-        };
+        Models.Host host = null!;
 
-        _db.Hosts.Add(host);
-        await _db.SaveChangesAsync();
+        // 交易需包進 execution strategy 才能整段重試（同 UserService/InvoiceService）
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            _db.ChangeTracker.Clear();
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+
+            var nextId = await _db.Database
+                .SqlQueryRaw<int>("SELECT ISNULL(MAX(hostid), 0) + 1 AS Value FROM hosts WITH (UPDLOCK, HOLDLOCK)")
+                .SingleAsync();
+
+            host = new Models.Host
+            {
+                Hostid      = nextId,
+                Item        = dto.Item.Trim(),
+                Url         = dto.Url?.Trim(),
+                Startdate   = dto.StartDate,
+                Expiredate  = dto.ExpireDate
+            };
+
+            _db.Hosts.Add(host);
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        });
 
         return MapToDto(host);
     }
